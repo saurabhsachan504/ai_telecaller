@@ -1,0 +1,24 @@
+# YE DUMMY DETAILS HAIN - sirf testing ke liye. Asli college ki details yahan daal dijiye.
+# "#" se shuru hone wali lines AI ko nahi bheji jaati.
+
+College ka naam: Sunrise Institute of Technology and Management (SITM)
+Location: Jaipur, Rajasthan - Sitapura Industrial Area ke paas, railway station se lagbhag 25 minute
+Affiliation: Rajasthan Technical University (RTU), AICTE approved
+
+Courses aur fees (per year, approx):
+- B.Tech (CSE, AI and Data Science, Mechanical, Civil): 1 lakh 10 hazaar per year. Eligibility: 12th PCM, kam se kam 45 percent.
+- BCA: 65 hazaar per year. Eligibility: 12th kisi bhi stream se, 45 percent.
+- BBA: 60 hazaar per year. Eligibility: 12th kisi bhi stream se.
+- MBA: 1 lakh 20 hazaar per year. Eligibility: graduation 50 percent, CAT/MAT/CMAT score ho toh achha, warna college ka apna test.
+- MCA: 90 hazaar per year.
+
+Hostel: Girls aur boys dono ke liye alag hostel campus ke andar. 85 hazaar per year, khana included (veg). AC room 20 hazaar extra.
+Transport: Jaipur city ke andar college bus, 18 hazaar per year.
+Scholarship: 12th me 85 percent se upar par 25 percent fee waiver. 75 se 85 percent par 10 percent. Girls ke liye extra 5 percent.
+Placement: pichhle saal 180 se zyada companies aayi thi. Average package around 4.5 lakh, highest 18 lakh. TCS, Infosys, Wipro, Capgemini regular aati hain.
+
+Admission process: online form college website par, form fees 1000 rupaye. Phir counselling aur document verification. Seat confirm karne ke liye 25 hazaar booking amount.
+Documents: 10th aur 12th marksheet, Aadhaar, 4 photo, TC, migration certificate.
+Last date: 30 June. Lekin seats limited hain, CSE aur AI wali seats jaldi bhar jaati hain.
+Campus visit: Monday se Saturday, subah 10 se shaam 5 baje tak. Sunday band.
+Admission office number: 0141-0000000 (dummy)

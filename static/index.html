@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Test – Admission Call</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --ink: #1d1d1f; --muted: #6e6e73; --line: #e4e2dd;
+    --me: #e8f0fe; --her: #fdf1ec; --accent: #d9534f; --ok: #2e7d32;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  button {
+    font: inherit; font-size: 15px; font-weight: 600; border: 0; border-radius: 999px;
+    padding: 12px 26px; cursor: pointer; background: var(--ink); color: #fff; min-width: 150px;
+  }
+  button.live { background: var(--accent); }
+  .bar { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted);
+         background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #bbb; flex: none; }
+  .dot.on { background: var(--ok); }
+  .dot.talk { background: var(--accent); }
+  #log { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
+         min-height: 380px; max-height: 62vh; overflow-y: auto; }
+  .msg { margin: 10px 0; display: flex; flex-direction: column; }
+  .msg .who { font-size: 11px; color: var(--muted); margin-bottom: 3px; text-transform: uppercase; letter-spacing: .04em; }
+  .msg .text { padding: 9px 13px; border-radius: 12px; line-height: 1.5; max-width: 85%; font-size: 15px; }
+  .me { align-items: flex-end; } .me .text { background: var(--me); }
+  .her .text { background: var(--her); }
+  .me.partial .text { color: var(--muted); font-style: italic; }
+  .me.ignored .text { opacity: .55; }
+  .stats { font-size: 11px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .err { color: var(--accent); font-size: 13px; margin: 8px 0; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 12px; line-height: 1.5; }
+  .empty { color: var(--muted); text-align: center; margin-top: 140px; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Admission call – voice test</h1>
+      <div class="sub">Scribe live → gemma (DGX) → Eleven v4 Turbo</div>
+    </div>
+    <button id="btn">Start call</button>
+  </header>
+  <div class="bar"><span class="dot" id="dot"></span><span id="status">Ready</span></div>
+  <div id="log"><div class="empty" id="empty">"Start call" dabaiye. Priya pehle khud bolegi.</div></div>
+  <div class="hint">
+    Headphones lagakar test kijiye, warna Priya ki aawaz mic me wapas jaakar use khud ko tokne par majboor kar sakti hai.<br>
+    Latency: <b>LLM</b> = aapki baat khatam hone ke baad gemma ka pehla shabd, <b>Voice</b> = pehli aawaz server tak pahunchi.
+    Isme aapke chup hone ka VAD wait (VAD_SILENCE_SECS) shamil nahi hai.
+  </div>
+</main>
+
+<script>
+const btn = document.getElementById('btn');
+const logEl = document.getElementById('log');
+const statusEl = document.getElementById('status');
+const dot = document.getElementById('dot');
+
+let ws = null, micStream = null, micCtx = null, playCtx = null;
+let sources = new Set(), nextTime = 0, activeTurn = 0, playing = false, bargedIn = false;
+let partialEl = null;
+const herBubbles = {};  // turn -> element
+
+const WORKLET = `
+class PcmWriter extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Int16Array(1600); this.n = 0; }  // 100 ms @16 kHz
+  process(inputs) {
+    const ch = inputs[0][0];
+    if (ch) for (let i = 0; i < ch.length; i++) {
+      const s = Math.max(-1, Math.min(1, ch[i]));
+      this.buf[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      if (this.n === this.buf.length) { this.port.postMessage(this.buf.buffer.slice(0)); this.n = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor('pcm-writer', PcmWriter);`;
+
+function setStatus(text, mode) {
+  statusEl.textContent = text;
+  dot.className = 'dot' + (mode ? ' ' + mode : '');
+}
+
+function addMsg(cls, who, text) {
+  document.getElementById('empty')?.remove();
+  const div = document.createElement('div');
+  div.className = 'msg ' + cls;
+  div.innerHTML = '<div class="who"></div><div class="text"></div>';
+  div.querySelector('.who').textContent = who;
+  div.querySelector('.text').textContent = text;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+  return div;
+}
+
+function addError(text) {
+  const d = document.createElement('div');
+  d.className = 'err'; d.textContent = '⚠ ' + text;
+  logEl.appendChild(d); logEl.scrollTop = logEl.scrollHeight;
+}
+
+function setPlaying(v) {
+  if (v === playing) return;
+  playing = v;
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'playback', playing: v }));
+  if (ws) setStatus(v ? 'Priya bol rahi hai…' : 'Sun rahi hoon…', v ? 'talk' : 'on');
+}
+
+function stopAudio() {
+  for (const s of sources) { try { s.stop(); } catch (e) {} }
+  sources.clear(); nextTime = 0; setPlaying(false);
+}
+
+function playChunk(buf) {
+  const turn = new DataView(buf).getUint32(0, true);
+  if (turn < activeTurn) return;               // old, interrupted reply
+  if (turn > activeTurn) { stopAudio(); activeTurn = turn; bargedIn = false; }
+  const pcm = new Int16Array(buf, 4);
+  if (!pcm.length) return;
+  const f = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768;
+  const ab = playCtx.createBuffer(1, f.length, 24000);
+  ab.copyToChannel(f, 0);
+  const src = playCtx.createBufferSource();
+  src.buffer = ab; src.connect(playCtx.destination);
+  const t = Math.max(playCtx.currentTime + 0.04, nextTime);
+  src.start(t); nextTime = t + ab.duration;
+  sources.add(src); setPlaying(true);
+  src.onended = () => { sources.delete(src); if (!sources.size) setPlaying(false); };
+}
+
+function onEvent(m) {
+  switch (m.type) {
+    case 'status': setStatus(m.text, 'on'); break;
+    case 'error': addError(m.text); break;
+    case 'partial': {
+      if (!m.text) break;
+      if (!partialEl) partialEl = addMsg('me partial', 'Aap', '');
+      partialEl.querySelector('.text').textContent = m.text;
+      logEl.scrollTop = logEl.scrollHeight;
+      // Barge-in: you started really talking while she is speaking -> she stops.
+      if (playing && !bargedIn && m.text.trim().split(/\s+/).length >= 2) {
+        bargedIn = true; stopAudio();
+        ws.send(JSON.stringify({ type: 'interrupt' }));
+      }
+      break;
+    }
+    case 'user': {
+      const el = partialEl || addMsg('me', 'Aap', '');
+      partialEl = null;
+      el.className = 'msg me' + (m.ignored ? ' ignored' : '');
+      el.querySelector('.text').textContent = m.text;
+      if (m.ignored) el.querySelector('.who').textContent = 'Aap (hmm – she kept talking)';
+      break;
+    }
+    case 'stop_audio':
+      if (m.turn > activeTurn) activeTurn = m.turn;
+      stopAudio(); bargedIn = false;
+      break;
+    case 'assistant_start': break;
+    case 'assistant_delta': {
+      let el = herBubbles[m.turn];
+      if (!el) el = herBubbles[m.turn] = addMsg('her', 'Priya', '');
+      const t = el.querySelector('.text');
+      t.textContent = (t.textContent ? t.textContent + ' ' : '') + m.text;
+      logEl.scrollTop = logEl.scrollHeight;
+      break;
+    }
+    case 'stats': {
+      const el = herBubbles[m.turn];
+      if (!el) break;
+      const s = document.createElement('div');
+      s.className = 'stats';
+      s.textContent = `LLM ${m.llm_ms ?? '–'} ms · Voice ${m.audio_ms} ms`;
+      el.appendChild(s);
+      break;
+    }
+  }
+}
+
+async function start() {
+  btn.disabled = true;
+  for (const k in herBubbles) delete herBubbles[k];  // turn numbers restart each call
+  activeTurn = 0; bargedIn = false;
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+  } catch (e) {
+    addError('Mic permission nahi mili: ' + e.message); btn.disabled = false; return;
+  }
+  playCtx = new AudioContext({ sampleRate: 24000 });
+  micCtx = new AudioContext({ sampleRate: 16000 });
+  await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
+  const src = micCtx.createMediaStreamSource(micStream);
+  const node = new AudioWorkletNode(micCtx, 'pcm-writer');
+  const mute = micCtx.createGain(); mute.gain.value = 0;
+  src.connect(node); node.connect(mute); mute.connect(micCtx.destination);
+
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.binaryType = 'arraybuffer';
+  node.port.onmessage = (e) => { if (ws && ws.readyState === 1) ws.send(e.data); };
+  ws.onopen = () => { setStatus('Connecting…', 'on'); btn.textContent = 'End call'; btn.classList.add('live'); btn.disabled = false; };
+  ws.onmessage = (e) => {
+    if (typeof e.data === 'string') onEvent(JSON.parse(e.data));
+    else playChunk(e.data);
+  };
+  ws.onclose = () => { stop(); setStatus('Call khatam / disconnected', ''); };
+  ws.onerror = () => addError('Server se connection nahi hua. python server.py chal raha hai?');
+}
+
+function stop() {
+  if (ws) { const w = ws; ws = null; try { w.close(); } catch (e) {} }
+  stopAudio();
+  if (micStream) micStream.getTracks().forEach(t => t.stop());
+  if (micCtx) micCtx.close();
+  if (playCtx) playCtx.close();
+  micStream = micCtx = playCtx = null; partialEl = null; activeTurn = 0;
+  btn.textContent = 'Start call'; btn.classList.remove('live'); btn.disabled = false;
+  setStatus('Ready', '');
+}
+
+btn.onclick = () => (ws ? stop() : start());
+</script>
+</body>
+</html>
