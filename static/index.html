@@ -25,6 +25,10 @@
   .dot { width: 9px; height: 9px; border-radius: 50%; background: #bbb; flex: none; }
   .dot.on { background: var(--ok); }
   .dot.talk { background: var(--accent); }
+  .amb { margin-left: auto; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .amb2 { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin-left: 14px; }
+  .amb2 input[type=range] { width: 90px; accent-color: var(--ink); }
+  .off { opacity: .45; }
   #log { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
          min-height: 380px; max-height: 62vh; overflow-y: auto; }
   .msg { margin: 10px 0; display: flex; flex-direction: column; }
@@ -49,12 +53,22 @@
     </div>
     <button id="btn">Start call</button>
   </header>
-  <div class="bar"><span class="dot" id="dot"></span><span id="status">Ready</span></div>
+  <div class="bar">
+    <span class="dot" id="dot"></span><span id="status">Ready</span>
+    <label class="amb" id="fillerLabel" title="Jawab me der ho toh Priya 'हम्म…' / 'अच्छा…' bolegi">
+      <input type="checkbox" id="filler"> Filler
+    </label>
+    <label class="amb2" title="Halki office/room awaaz, taaki call studio jaisi khaali na lage">
+      <input type="checkbox" id="amb"> Background
+      <input type="range" id="ambvol" min="0" max="100">
+    </label>
+  </div>
   <div id="log"><div class="empty" id="empty">"Start call" dabaiye. Priya pehle khud bolegi.</div></div>
   <div class="hint">
     Headphones lagakar test kijiye, warna Priya ki aawaz mic me wapas jaakar use khud ko tokne par majboor kar sakti hai.<br>
     Latency: <b>LLM</b> = aapki baat khatam hone ke baad gemma ka pehla shabd, <b>Voice</b> = pehli aawaz server tak pahunchi.
-    Isme aapke chup hone ka VAD wait (VAD_SILENCE_SECS) shamil nahi hai.
+    Isme aapke chup hone ka VAD wait (VAD_SILENCE_SECS) shamil nahi hai.<br>
+    Background: apni koi asli office ambience file ho toh <code>static/ambience.mp3</code> naam se rakh dijiye, wahi bajegi. Warna halki room-tone bajti hai.
   </div>
 </main>
 
@@ -140,6 +154,13 @@ function playChunk(buf) {
 function onEvent(m) {
   switch (m.type) {
     case 'status': setStatus(m.text, 'on'); break;
+    case 'config': {
+      const label = document.getElementById('fillerLabel');
+      fillerBox.disabled = !m.filler_available;
+      label.classList.toggle('off', !m.filler_available);
+      if (!m.filler_available) label.title = 'Server ki .env me FILLER_AFTER_MS=0 hai, isliye filler band hai';
+      break;
+    }
     case 'error': addError(m.text); break;
     case 'partial': {
       if (!m.text) break;
@@ -179,7 +200,7 @@ function onEvent(m) {
       if (!el) break;
       const s = document.createElement('div');
       s.className = 'stats';
-      s.textContent = `LLM ${m.llm_ms ?? '–'} ms · Voice ${m.audio_ms} ms`;
+      s.textContent = `LLM ${m.llm_ms ?? '–'} ms · Voice ${m.audio_ms} ms` + (m.filler ? ` · filler "${m.filler}" bajaa` : '');
       el.appendChild(s);
       break;
     }
@@ -198,6 +219,7 @@ async function start() {
     addError('Mic permission nahi mili: ' + e.message); btn.disabled = false; return;
   }
   playCtx = new AudioContext({ sampleRate: 24000 });
+  startAmbience();
   micCtx = new AudioContext({ sampleRate: 16000 });
   await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
   const src = micCtx.createMediaStreamSource(micStream);
@@ -208,7 +230,9 @@ async function start() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
   ws.binaryType = 'arraybuffer';
   node.port.onmessage = (e) => { if (ws && ws.readyState === 1) ws.send(e.data); };
-  ws.onopen = () => { setStatus('Connecting…', 'on'); btn.textContent = 'End call'; btn.classList.add('live'); btn.disabled = false; };
+  ws.onopen = () => {
+    sendFillerSetting();
+    setStatus('Connecting…', 'on'); btn.textContent = 'End call'; btn.classList.add('live'); btn.disabled = false; };
   ws.onmessage = (e) => {
     if (typeof e.data === 'string') onEvent(JSON.parse(e.data));
     else playChunk(e.data);
@@ -217,9 +241,91 @@ async function start() {
   ws.onerror = () => addError('Server se connection nahi hua. python server.py chal raha hai?');
 }
 
+// ---------- thinking filler toggle ----------
+const fillerBox = document.getElementById('filler');
+fillerBox.checked = localStorage.getItem('filler') !== '0';
+function sendFillerSetting() {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'settings', filler: fillerBox.checked }));
+}
+fillerBox.onchange = () => {
+  localStorage.setItem('filler', fillerBox.checked ? '1' : '0');
+  sendFillerSetting();
+};
+
+// ---------- background ambience ----------
+const ambBox = document.getElementById('amb');
+const ambVol = document.getElementById('ambvol');
+ambBox.checked = localStorage.getItem('amb') !== '0';
+ambVol.value = localStorage.getItem('ambvol') ?? '35';
+let amb = null;          // { src, gain }
+let ambFileBuf = undefined;  // decoded static/ambience.mp3, or null if none
+
+function ambGain() { const v = ambVol.value / 100; return v * v * 0.6; }
+
+function makeRoomTone(ctx) {
+  // Soft brown noise, like AC / a quiet office, with a seamless loop point.
+  const sr = ctx.sampleRate, len = sr * 8, fade = sr;
+  const buf = ctx.createBuffer(1, len, sr), d = buf.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < len; i++) {
+    last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+    d[i] = last * 3.5;
+  }
+  for (let i = 0; i < fade; i++) {
+    const w = i / fade, k = len - fade + i;
+    d[k] = d[k] * (1 - w) + d[i] * w;
+  }
+  return { buf, loopStart: fade / sr };
+}
+
+async function startAmbience() {
+  if (!playCtx || !ambBox.checked || amb) return;
+  if (ambFileBuf === undefined) {
+    ambFileBuf = null;
+    try {
+      const r = await fetch('/static/ambience.mp3');
+      if (r.ok) ambFileBuf = await playCtx.decodeAudioData(await r.arrayBuffer());
+    } catch (e) { ambFileBuf = null; }
+  }
+  if (!playCtx || amb) return;
+  const src = playCtx.createBufferSource();
+  const gain = playCtx.createGain();
+  gain.gain.value = ambGain();
+  src.loop = true;
+  if (ambFileBuf) {
+    src.buffer = ambFileBuf;
+    src.connect(gain);
+  } else {
+    const tone = makeRoomTone(playCtx);
+    src.buffer = tone.buf;
+    src.loopStart = tone.loopStart; src.loopEnd = tone.buf.duration;
+    const lp = playCtx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 900;
+    src.connect(lp); lp.connect(gain);
+  }
+  gain.connect(playCtx.destination);
+  src.start();
+  amb = { src, gain };
+}
+
+function stopAmbience() {
+  if (amb) { try { amb.src.stop(); } catch (e) {} amb = null; }
+}
+
+ambBox.onchange = () => {
+  localStorage.setItem('amb', ambBox.checked ? '1' : '0');
+  ambBox.checked ? startAmbience() : stopAmbience();
+};
+ambVol.oninput = () => {
+  localStorage.setItem('ambvol', ambVol.value);
+  if (amb && playCtx) amb.gain.gain.setTargetAtTime(ambGain(), playCtx.currentTime, 0.05);
+};
+
 function stop() {
   if (ws) { const w = ws; ws = null; try { w.close(); } catch (e) {} }
   stopAudio();
+  stopAmbience();
+  ambFileBuf = undefined;
   if (micStream) micStream.getTracks().forEach(t => t.stop());
   if (micCtx) micCtx.close();
   if (playCtx) playCtx.close();

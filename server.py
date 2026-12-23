@@ -7,11 +7,14 @@ Run:  python server.py   then open http://localhost:8000
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
+import random
 import re
 import struct
 import time
+from array import array
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -21,6 +24,7 @@ import websockets
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from websockets.protocol import State
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -47,6 +51,11 @@ LLM_TEMPERATURE = float(env("LLM_TEMPERATURE", "0.8"))
 LLM_MAX_TOKENS = int(env("LLM_MAX_TOKENS", "160"))
 SYSTEM_AS_USER = env("SYSTEM_AS_USER", "0") == "1"
 PORT = int(env("PORT", "8000"))
+# If her voice has not started this many ms after you stop talking, play a short
+# pre-made filler ("हम्म…") so there is no dead silence. 0 = off.
+FILLER_AFTER_MS = int(env("FILLER_AFTER_MS", "900"))
+FILLERS = [f.strip() for f in env("FILLERS", "हम्म…|अच्छा…|हाँ जी…|जी, एक second…").split("|") if f.strip()]
+FILLER_CACHE_DIR = BASE_DIR / "filler_cache"
 
 ELEVEN_WS = "wss://api.elevenlabs.io"
 MIC_SAMPLE_RATE = 16000
@@ -149,6 +158,93 @@ async def resolve_model(http: httpx.AsyncClient) -> str:
     return _model_cache
 
 
+def tts_url() -> str:
+    params = {"model_id": TTS_MODEL, "output_format": f"pcm_{TTS_SAMPLE_RATE}"}
+    if TTS_LANGUAGE:
+        params["language_code"] = TTS_LANGUAGE
+    return f"{ELEVEN_WS}/v1/text-to-dialogue/stream-input?{urlencode(params)}"
+
+
+def tts_settings() -> dict:
+    settings = {"stability": TTS_STABILITY}
+    if TTS_MODEL.startswith("eleven_v4"):
+        settings["similarity"] = TTS_SIMILARITY
+    return settings
+
+
+# ---------- thinking fillers: synthesised once, cached in memory and on disk ----------
+_filler_pcm = {}
+_filler_lock = asyncio.Lock()
+
+
+def _filler_path(text: str) -> Path:
+    key = f"{TTS_MODEL}|{VOICE_ID}|{TTS_STABILITY}|{TTS_SIMILARITY}|{text}"
+    return FILLER_CACHE_DIR / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:16] + ".pcm")
+
+
+def trim_silence(pcm: bytes, threshold: int = 400) -> bytes:
+    """Cut silence at both ends so the filler starts instantly."""
+    if len(pcm) % 2:
+        pcm = pcm[:-1]
+    s = array("h")
+    s.frombytes(pcm)
+    i, j = 0, len(s)
+    while i < j and abs(s[i]) < threshold:
+        i += 1
+    while j > i and abs(s[j - 1]) < threshold:
+        j -= 1
+    pad = int(TTS_SAMPLE_RATE * 0.03)
+    return s[max(0, i - pad): min(len(s), j + pad * 4)].tobytes()
+
+
+async def synth_once(text: str) -> bytes:
+    pcm = bytearray()
+    async with websockets.connect(
+        tts_url(), additional_headers={"xi-api-key": ELEVEN_KEY}, max_size=None, open_timeout=10
+    ) as ws:
+        await ws.send(json.dumps({
+            "voices": [VOICE_ID],
+            "voice_settings": tts_settings(),
+            "inputs": [{"text": text + " ", "voice_id": VOICE_ID}],
+            "flush": True,
+        }))
+        await ws.send(json.dumps({"close_socket": True}))
+        async for raw in ws:
+            if isinstance(raw, bytes):
+                continue
+            data = json.loads(raw)
+            if data.get("audio"):
+                pcm += base64.b64decode(data["audio"])
+            elif data.get("is_final"):
+                break
+            elif data.get("error") or data.get("message"):
+                raise RuntimeError(data.get("message") or data.get("error"))
+    return trim_silence(bytes(pcm))
+
+
+async def prepare_fillers():
+    if FILLER_AFTER_MS <= 0:
+        return
+    async with _filler_lock:
+        FILLER_CACHE_DIR.mkdir(exist_ok=True)
+        for text in FILLERS:
+            if text in _filler_pcm:
+                continue
+            path = _filler_path(text)
+            if path.exists():
+                _filler_pcm[text] = path.read_bytes()
+                continue
+            try:  # one at a time: free plans allow very few parallel generations
+                pcm = await asyncio.wait_for(synth_once(text), 20)
+            except Exception as e:
+                log("filler banana fail:", text, repr(e))
+                continue
+            if pcm:
+                _filler_pcm[text] = pcm
+                path.write_bytes(pcm)
+                log(f"filler ready: {text} ({len(pcm) / 2 / TTS_SAMPLE_RATE:.1f}s)")
+
+
 class TTSConn:
     def __init__(self, ws):
         self.ws = ws
@@ -172,6 +268,8 @@ class Session:
         self.client_playing = False
         self.system_prompt = load_system_prompt()
         self.closed = False
+        self.last_filler = None
+        self.filler_enabled = True  # the browser's "Filler" checkbox can switch it off
 
     # ---------- browser I/O ----------
     async def send_json(self, obj):
@@ -213,6 +311,7 @@ class Session:
             await self.send_error(f"vLLM ({VLLM_URL}) se connect nahi ho paya: {e!r}. DGX ka IP/port check kijiye.")
             return
         await self.send_json({"type": "status", "text": f"LLM: {self.model}"})
+        await self.send_json({"type": "config", "filler_available": FILLER_AFTER_MS > 0})
 
         try:
             await self.connect_stt()
@@ -222,7 +321,8 @@ class Session:
 
         self.spare = asyncio.create_task(self.open_tts())
         self.history = [{"role": "user", "content": GREETING_TRIGGER}]
-        self.start_turn()
+        self.start_turn(greeting=True)
+        self.spawn(self._prepare_fillers_later())
 
         tasks = [
             asyncio.create_task(self.stt_loop()),
@@ -316,6 +416,9 @@ class Session:
                     await self.cancel_turn()
                 elif data.get("type") == "playback":
                     self.client_playing = bool(data.get("playing"))
+                elif data.get("type") == "settings" and "filler" in data:
+                    self.filler_enabled = bool(data["filler"])
+                    log("filler", "ON" if self.filler_enabled else "OFF")
 
     # ---------- turn handling ----------
     async def on_user_text(self, text: str):
@@ -333,10 +436,31 @@ class Session:
             self.history.append({"role": "user", "content": text})
         self.start_turn()
 
-    def start_turn(self):
+    def start_turn(self, greeting: bool = False):
         self.turn += 1
-        self.timing[self.turn] = {"t0": time.perf_counter(), "llm": None, "audio": None}
+        self.timing[self.turn] = {"t0": time.perf_counter(), "llm": None, "audio": None, "filler": None}
         self.llm_task = asyncio.create_task(self.run_turn(self.turn))
+        if not greeting and FILLER_AFTER_MS > 0:
+            self.spawn(self.maybe_filler(self.turn))
+
+    async def _prepare_fillers_later(self):
+        await asyncio.sleep(4)  # let the greeting use the TTS first
+        await prepare_fillers()
+
+    async def maybe_filler(self, turn: int):
+        """No voice yet after FILLER_AFTER_MS? Say a quick "हम्म…" like a person thinking."""
+        await asyncio.sleep(FILLER_AFTER_MS / 1000)
+        t = self.timing.get(turn)
+        if self.closed or not self.filler_enabled or self.turn != turn or not t or t["audio"] is not None:
+            return
+        choices = [f for f in FILLERS if f in _filler_pcm and f != self.last_filler]
+        if not choices:
+            return
+        text = random.choice(choices)
+        self.last_filler = t["filler"] = text
+        log(f"filler turn {turn}: {text}")
+        await self.send_json({"type": "assistant_delta", "turn": turn, "text": text})
+        await self.send_audio(turn, _filler_pcm[text])
 
     async def cancel_turn(self):
         task = self.llm_task
@@ -436,6 +560,13 @@ class Session:
 
     async def speak(self, conn_task, piece: str, turn: int) -> bool:
         text = clean_for_speech(piece)
+        t = self.timing.get(turn, {})
+        if t.get("filler") and not t.get("deduped"):
+            # A filler already played: don't let her start with the same word again.
+            t["deduped"] = True
+            lead = t["filler"].rstrip("…").split(",")[0].strip()
+            if lead and text.startswith(lead):
+                text = text[len(lead):].lstrip(" ,.…")
         if not text:
             return False
         conn = await conn_task
@@ -455,18 +586,11 @@ class Session:
 
     # ---------- text to speech ----------
     async def open_tts(self) -> TTSConn:
-        params = {"model_id": TTS_MODEL, "output_format": f"pcm_{TTS_SAMPLE_RATE}"}
-        if TTS_LANGUAGE:
-            params["language_code"] = TTS_LANGUAGE
-        url = f"{ELEVEN_WS}/v1/text-to-dialogue/stream-input?{urlencode(params)}"
         ws = await websockets.connect(
-            url, additional_headers={"xi-api-key": ELEVEN_KEY}, max_size=None, open_timeout=10
+            tts_url(), additional_headers={"xi-api-key": ELEVEN_KEY}, max_size=None, open_timeout=10
         )
-        settings = {"stability": TTS_STABILITY}
-        if TTS_MODEL.startswith("eleven_v4"):
-            settings["similarity"] = TTS_SIMILARITY
         # First message must register the voice; keep_alive means "no audio yet".
-        await ws.send(json.dumps({"voices": [VOICE_ID], "voice_settings": settings, "keep_alive": True}))
+        await ws.send(json.dumps({"voices": [VOICE_ID], "voice_settings": tts_settings(), "keep_alive": True}))
         return TTSConn(ws)
 
     async def take_tts(self, turn: int) -> TTSConn:
@@ -520,7 +644,9 @@ class Session:
         llm_ms = round((t["llm"] - t["t0"]) * 1000) if t["llm"] else None
         audio_ms = round((t["audio"] - t["t0"]) * 1000)
         log(f"latency turn {turn}: LLM first token {llm_ms} ms, first audio {audio_ms} ms")
-        self.spawn(self.send_json({"type": "stats", "turn": turn, "llm_ms": llm_ms, "audio_ms": audio_ms}))
+        self.spawn(self.send_json({
+            "type": "stats", "turn": turn, "llm_ms": llm_ms, "audio_ms": audio_ms, "filler": t["filler"],
+        }))
 
     async def keepalive_loop(self):
         while True:
@@ -538,6 +664,9 @@ class Session:
 
 
 app = FastAPI()
+
+
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 
 @app.get("/")
