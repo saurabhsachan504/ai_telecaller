@@ -55,7 +55,10 @@
   </header>
   <div class="bar">
     <span class="dot" id="dot"></span><span id="status">Ready</span>
-    <label class="amb" id="fillerLabel" title="Jawab me der ho toh Priya 'हम्म…' / 'अच्छा…' bolegi">
+    <label class="amb" title="Aawaz ko asli phone call jaisa banata hai (300-3400 Hz)">
+      <input type="checkbox" id="phone"> Phone
+    </label>
+    <label class="amb2" id="fillerLabel" title="Jawab me der ho toh Priya 'हम्म…' / 'अच्छा…' bolegi">
       <input type="checkbox" id="filler"> Filler
     </label>
     <label class="amb2" title="Halki office/room awaaz, taaki call studio jaisi khaali na lage">
@@ -144,7 +147,7 @@ function playChunk(buf) {
   const ab = playCtx.createBuffer(1, f.length, 24000);
   ab.copyToChannel(f, 0);
   const src = playCtx.createBufferSource();
-  src.buffer = ab; src.connect(playCtx.destination);
+  src.buffer = ab; src.connect(voiceIn);
   const t = Math.max(playCtx.currentTime + 0.04, nextTime);
   src.start(t); nextTime = t + ab.duration;
   sources.add(src); setPlaying(true);
@@ -219,6 +222,7 @@ async function start() {
     addError('Mic permission nahi mili: ' + e.message); btn.disabled = false; return;
   }
   playCtx = new AudioContext({ sampleRate: 24000 });
+  buildPhoneChain();
   startAmbience();
   micCtx = new AudioContext({ sampleRate: 16000 });
   await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
@@ -240,6 +244,36 @@ async function start() {
   ws.onclose = () => { stop(); setStatus('Call khatam / disconnected', ''); };
   ws.onerror = () => addError('Server se connection nahi hua. python server.py chal raha hai?');
 }
+
+// ---------- phone line filter ----------
+// Everything she says (and the ambience) goes voiceIn -> highpass -> lowpass -> speakers.
+// "Phone" ON narrows it to the 300-3400 Hz band of a real phone call.
+const phoneBox = document.getElementById('phone');
+phoneBox.checked = localStorage.getItem('phone') !== '0';
+let voiceIn = null, phoneHP = null, phoneLP = null, phoneOut = null;
+
+function buildPhoneChain() {
+  voiceIn = playCtx.createGain();
+  phoneHP = playCtx.createBiquadFilter(); phoneHP.type = 'highpass'; phoneHP.Q.value = 0.7;
+  phoneLP = playCtx.createBiquadFilter(); phoneLP.type = 'lowpass'; phoneLP.Q.value = 0.7;
+  phoneOut = playCtx.createGain();
+  voiceIn.connect(phoneHP); phoneHP.connect(phoneLP); phoneLP.connect(phoneOut);
+  phoneOut.connect(playCtx.destination);
+  applyPhone(true);
+}
+
+function applyPhone(instant) {
+  if (!playCtx || !phoneHP) return;
+  const on = phoneBox.checked, t = playCtx.currentTime, k = instant ? 0.001 : 0.08;
+  phoneHP.frequency.setTargetAtTime(on ? 300 : 20, t, k);
+  phoneLP.frequency.setTargetAtTime(on ? 3400 : 11500, t, k);
+  phoneOut.gain.setTargetAtTime(on ? 1.25 : 1.0, t, k);  // band-limited audio sounds quieter
+}
+
+phoneBox.onchange = () => {
+  localStorage.setItem('phone', phoneBox.checked ? '1' : '0');
+  applyPhone(false);
+};
 
 // ---------- thinking filler toggle ----------
 const fillerBox = document.getElementById('filler');
@@ -303,7 +337,7 @@ async function startAmbience() {
     lp.type = 'lowpass'; lp.frequency.value = 900;
     src.connect(lp); lp.connect(gain);
   }
-  gain.connect(playCtx.destination);
+  gain.connect(voiceIn);  // through the phone filter too, like a real call
   src.start();
   amb = { src, gain };
 }
@@ -330,6 +364,7 @@ function stop() {
   if (micCtx) micCtx.close();
   if (playCtx) playCtx.close();
   micStream = micCtx = playCtx = null; partialEl = null; activeTurn = 0;
+  voiceIn = phoneHP = phoneLP = phoneOut = null;
   btn.textContent = 'Start call'; btn.classList.remove('live'); btn.disabled = false;
   setStatus('Ready', '');
 }

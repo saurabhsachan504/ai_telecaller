@@ -56,6 +56,13 @@ PORT = int(env("PORT", "8000"))
 FILLER_AFTER_MS = int(env("FILLER_AFTER_MS", "900"))
 FILLERS = [f.strip() for f in env("FILLERS", "हम्म…|अच्छा…|हाँ जी…|जी, एक second…").split("|") if f.strip()]
 FILLER_CACHE_DIR = BASE_DIR / "filler_cache"
+# 1 = first piece is spoken at once, the rest of the reply is sent together so the
+# voice flows like one breath instead of restarting its tone every sentence.
+TTS_JOIN = env("TTS_JOIN", "1") == "1"
+JOIN_MAX_CHARS = 220
+# Voice tags like [laughs] / [sighs]. 0 = strip them all.
+EMOTION_TAGS = env("EMOTION_TAGS", "1") == "1"
+ALLOWED_TAGS = {"laughs", "giggles", "chuckles", "sighs", "curious", "excited"}
 
 ELEVEN_WS = "wss://api.elevenlabs.io"
 MIC_SAMPLE_RATE = 16000
@@ -94,12 +101,20 @@ def is_backchannel(text: str) -> bool:
 
 EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")
 STAGE_RE = re.compile(r"\([^)]*\)")
+TAG_RE = re.compile(r"\[([^\[\]]{1,30})\]")
+
+
+def _keep_tag(m) -> str:
+    # Only a few voice tags are passed to the TTS; anything else in [..] is dropped.
+    name = m.group(1).strip().lower()
+    return f"[{name}]" if EMOTION_TAGS and name in ALLOWED_TAGS else ""
 
 
 def clean_for_speech(text: str) -> str:
     text = text.replace("*", "").replace("#", "").replace("`", "").replace("_", " ")
     text = EMOJI_RE.sub("", text)
     text = STAGE_RE.sub("", text)  # drop "(smiling)" style directions
+    text = TAG_RE.sub(_keep_tag, text)
     return " ".join(text.split())
 
 
@@ -527,18 +542,36 @@ class Session:
     async def run_turn(self, turn: int):
         t = self.timing[turn]
         conn_task = asyncio.create_task(self.take_tts(turn))
-        chunker, spoken, cancelled = Chunker(), [], False
+        chunker, spoken, pending, cancelled = Chunker(), [], [], False
         await self.send_json({"type": "assistant_start", "turn": turn})
+
+        async def send_now(text: str):
+            if await self.speak(conn_task, text, turn):
+                spoken.append(text)
+
+        async def send_pending():
+            if pending:
+                text = " ".join(pending)
+                pending.clear()
+                await send_now(text)
+
+        async def queue(piece: str):
+            if not TTS_JOIN or not spoken:
+                await send_now(piece)  # first words go out immediately: low latency
+                return
+            pending.append(piece)
+            if sum(len(p) for p in pending) >= JOIN_MAX_CHARS:
+                await send_pending()
+
         try:
             async for delta in self.llm_stream(self.build_messages()):
                 if t["llm"] is None:
                     t["llm"] = time.perf_counter()
                 for piece in chunker.feed(delta):
-                    if await self.speak(conn_task, piece, turn):
-                        spoken.append(piece)
+                    await queue(piece)
             for piece in chunker.flush():
-                if await self.speak(conn_task, piece, turn):
-                    spoken.append(piece)
+                await queue(piece)
+            await send_pending()
             if spoken:
                 conn = await conn_task
                 await conn.ws.send(json.dumps({"close_socket": True}))
@@ -565,7 +598,7 @@ class Session:
             # A filler already played: don't let her start with the same word again.
             t["deduped"] = True
             lead = t["filler"].rstrip("…").split(",")[0].strip()
-            if lead and text.startswith(lead):
+            if lead and text.startswith(lead) and not text.startswith("["):
                 text = text[len(lead):].lstrip(" ,.…")
         if not text:
             return False
