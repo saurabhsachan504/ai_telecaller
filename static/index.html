@@ -3,88 +3,279 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Voice Test – Admission Call</title>
+<title>Admission Desk – Priya</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #f6f5f2; --card: #ffffff; --ink: #1d1d1f; --muted: #6e6e73; --line: #e4e2dd;
-    --me: #e8f0fe; --her: #fdf1ec; --accent: #d9534f; --ok: #2e7d32;
+    --bg: #f7f7fb; --card: #ffffff; --ink: #15141a; --muted: #5f5c6b; --line: #eceaf3;
+    --brand: #5b3fd6; --brand-dark: #4328b8; --brand-soft: #efebff; --brand-line: #cfc5fa;
+    --dark: #17151f; --dark2: #2a2734; --wave: #8b73f0; --ok: #34d17a; --red: #e5484d;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
-  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 40px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-  h1 { font-size: 20px; margin: 0; font-weight: 600; }
-  .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
-  button {
-    font: inherit; font-size: 15px; font-weight: 600; border: 0; border-radius: 999px;
-    padding: 12px 26px; cursor: pointer; background: var(--ink); color: #fff; min-width: 150px;
-  }
-  button.live { background: var(--accent); }
-  .bar { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted);
-         background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: #bbb; flex: none; }
-  .dot.on { background: var(--ok); }
-  .dot.talk { background: var(--accent); }
-  .amb { margin-left: auto; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-  .amb2 { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin-left: 14px; }
-  .amb2 input[type=range] { width: 90px; accent-color: var(--ink); }
-  .off { opacity: .45; }
-  #log { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
-         min-height: 380px; max-height: 62vh; overflow-y: auto; }
-  .msg { margin: 10px 0; display: flex; flex-direction: column; }
-  .msg .who { font-size: 11px; color: var(--muted); margin-bottom: 3px; text-transform: uppercase; letter-spacing: .04em; }
-  .msg .text { padding: 9px 13px; border-radius: 12px; line-height: 1.5; max-width: 85%; font-size: 15px; }
-  .me { align-items: flex-end; } .me .text { background: var(--me); }
-  .her .text { background: var(--her); }
+  body { margin: 0; font-family: Inter, "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  button { font: inherit; cursor: pointer; }
+  button:disabled { cursor: default; opacity: .5; }
+
+  /* header */
+  .top { background: var(--card); border-bottom: 1px solid var(--line); }
+  .top-in { max-width: 1200px; margin: 0 auto; padding: 14px 28px; display: flex; flex-wrap: wrap;
+            align-items: center; justify-content: space-between; gap: 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--brand);
+          display: flex; align-items: center; justify-content: center; }
+  .brand-name { font-weight: 800; font-size: 18px; letter-spacing: -.01em; }
+  .brand-sub { font-size: 12px; color: var(--muted); }
+  .pill { font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px;
+          display: inline-flex; align-items: center; gap: 7px; color: var(--muted); background: #f2f1f6; }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #b9b6c4; }
+  .pill.on { color: #1b7a46; background: #e6f6ec; } .pill.on .dot { background: #22a35a; }
+  .pill.talk { color: var(--brand-dark); background: var(--brand-soft); } .pill.talk .dot { background: var(--brand); }
+
+  /* layout */
+  main { max-width: 1200px; margin: 0 auto; padding: 26px 28px 40px; display: flex; flex-wrap: wrap;
+         gap: 24px; align-items: flex-start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 20px;
+          box-shadow: 0 8px 24px rgba(40, 30, 90, .05); }
+  .leads { flex: 1 1 360px; min-width: 0; }
+  .right { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+  h2 { margin: 0; font-size: 17px; font-weight: 700; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+  .tag { font-size: 12px; font-weight: 600; color: var(--brand); background: var(--brand-soft);
+         padding: 5px 10px; border-radius: 999px; }
+
+  /* leads */
+  .lead-list { display: flex; flex-direction: column; gap: 10px; }
+  .lead { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px;
+          border: 1px solid var(--line); background: #fff; }
+  .lead.sel { border-color: var(--brand-line); background: #f6f3ff; }
+  .avatar { width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--brand-soft);
+            color: var(--brand); font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center; }
+  .lead-info { flex: 1; min-width: 0; }
+  .lead-name { font-weight: 600; font-size: 15px; }
+  .lead-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .call-btn { height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--brand-line);
+              background: #f6f3ff; color: var(--brand-dark); font-weight: 600; font-size: 13px;
+              display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .call-btn:not(:disabled):hover { background: var(--brand-soft); }
+  .lead-note { font-size: 12px; color: var(--muted); margin: 14px 2px 0; line-height: 1.5; }
+
+  /* call card */
+  .call { background: var(--dark); border-radius: 22px; padding: 24px; color: #fff;
+          box-shadow: 0 16px 40px rgba(23, 21, 31, .25); }
+  .call-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .call-title { font-size: 22px; font-weight: 700; }
+  .call-state { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: #c9c6d6; }
+  .call-state .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b6878; }
+  .call-state.on .dot { background: var(--ok); }
+  .call-state.talk .dot { background: var(--wave); }
+  .timer { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .chip { display: inline-flex; margin-top: 14px; font-size: 12px; color: #dcd9e8; background: var(--dark2);
+          padding: 7px 12px; border-radius: 999px; }
+  #wave { display: block; width: 100%; height: 72px; margin-top: 18px; }
+  .controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+  .toggles { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .tg { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 999px;
+        background: var(--dark2); font-size: 13px; color: #edebf5; cursor: pointer; white-space: nowrap; }
+  .tg input[type=checkbox] { accent-color: var(--wave); width: 16px; height: 16px; margin: 0; }
+  .tg input[type=range] { width: 80px; accent-color: var(--wave); }
+  .tg.off { opacity: .45; }
+  #btn { height: 48px; min-width: 140px; padding: 0 22px; border-radius: 14px; border: 0;
+         background: var(--brand); color: #fff; font-weight: 700; font-size: 15px; }
+  #btn.live { background: var(--red); }
+
+  /* transcript */
+  #log { min-height: 260px; max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .msg { display: flex; flex-direction: column; align-items: flex-start; }
+  .msg .bubble { max-width: 78%; padding: 10px 14px; border-radius: 16px; font-size: 14px; line-height: 1.5;
+                 background: #f2f1f6; color: var(--ink); }
+  .msg .who { font-size: 11px; font-weight: 700; margin-bottom: 3px; color: var(--muted); }
+  .her { align-items: flex-end; }
+  .her .bubble { background: var(--brand); color: #fff; }
+  .her .who { color: #e2dbff; }
   .me.partial .text { color: var(--muted); font-style: italic; }
-  .me.ignored .text { opacity: .55; }
-  .stats { font-size: 11px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
-  .err { color: var(--accent); font-size: 13px; margin: 8px 0; }
-  .hint { color: var(--muted); font-size: 12px; margin-top: 12px; line-height: 1.5; }
-  .empty { color: var(--muted); text-align: center; margin-top: 140px; font-size: 14px; }
+  .me.ignored .bubble { opacity: .55; }
+  .stats { font-size: 11px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .err { color: #b4232a; background: #fdecec; border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+  .empty { color: var(--muted); text-align: center; margin: auto; font-size: 14px; padding: 40px 0; }
+
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 18px;
+            font-size: 13px; color: var(--muted); line-height: 1.6; }
+  summary { font-weight: 600; color: var(--ink); cursor: pointer; }
+  details p { margin: 8px 0 0; }
+  code { background: #f2f1f6; padding: 1px 5px; border-radius: 5px; }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <div>
-      <h1>Admission call – voice test</h1>
-      <div class="sub">Scribe live → gemma (DGX) → Eleven v4 Turbo</div>
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <div class="logo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">Admission Desk</div>
+        <div class="brand-sub">Priya · AI counsellor</div>
+      </div>
     </div>
-    <button id="btn">Start call</button>
-  </header>
-  <div class="bar">
-    <span class="dot" id="dot"></span><span id="status">Ready</span>
-    <label class="amb" title="Aawaz ko asli phone call jaisa banata hai (300-3400 Hz)">
-      <input type="checkbox" id="phone"> Phone
-    </label>
-    <label class="amb2" id="fillerLabel" title="Jawab me der ho toh Priya 'हम्म…' / 'अच्छा…' bolegi">
-      <input type="checkbox" id="filler"> Filler
-    </label>
-    <label class="amb2" title="Halki office/room awaaz, taaki call studio jaisi khaali na lage">
-      <input type="checkbox" id="amb"> Background
-      <input type="range" id="ambvol" min="0" max="100">
-    </label>
+    <span class="pill" id="pill"><span class="dot"></span><span id="status">Ready</span></span>
   </div>
-  <div id="log"><div class="empty" id="empty">"Start call" dabaiye. Priya pehle khud bolegi.</div></div>
-  <div class="hint">
-    Headphones lagakar test kijiye, warna Priya ki aawaz mic me wapas jaakar use khud ko tokne par majboor kar sakti hai.<br>
-    Latency: <b>LLM</b> = aapki baat khatam hone ke baad gemma ka pehla shabd, <b>Voice</b> = pehli aawaz server tak pahunchi.
-    Isme aapke chup hone ka VAD wait (VAD_SILENCE_SECS) shamil nahi hai.<br>
-    Background: apni koi asli office ambience file ho toh <code>static/ambience.mp3</code> naam se rakh dijiye, wahi bajegi. Warna halki room-tone bajti hai.
-  </div>
+</header>
+
+<main>
+  <section class="card leads">
+    <div class="card-head">
+      <h2>Fresh enquiries</h2>
+      <span class="tag" id="leadCount">demo leads</span>
+    </div>
+    <div class="lead-list" id="leads"></div>
+    <p class="lead-note">Ye demo students hain. Priya ko abhi student ka naam nahi bataya jaata, wo sirf design ke liye hai.</p>
+  </section>
+
+  <section class="right">
+    <div class="call">
+      <div class="call-top">
+        <div>
+          <div class="call-title" id="callTitle">Ready to call</div>
+          <div class="call-state" id="callState"><span class="dot"></span><span id="callStateText">Koi call nahi chal rahi</span></div>
+        </div>
+        <div class="timer" id="timer">00:00</div>
+      </div>
+      <div class="chip" id="callChip">Lead chuniye ya Start call dabaiye</div>
+      <canvas id="wave" aria-hidden="true"></canvas>
+      <div class="controls">
+        <div class="toggles">
+          <label class="tg" title="Aawaz ko asli phone call jaisa banata hai (300-3400 Hz)">
+            <input type="checkbox" id="phone"> Phone
+          </label>
+          <label class="tg" id="fillerLabel" title="Jawab me der ho toh Priya 'हम्म…' / 'अच्छा…' bolegi">
+            <input type="checkbox" id="filler"> Filler
+          </label>
+          <label class="tg" title="Halki office awaaz, taaki call studio jaisi khaali na lage">
+            <input type="checkbox" id="amb"> Background
+            <input type="range" id="ambvol" min="0" max="100" aria-label="Background volume">
+          </label>
+        </div>
+        <button id="btn">Start call</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Baatcheet</h2></div>
+      <div id="log"><div class="empty" id="empty">"Start call" dabaiye. Priya pehle khud bolegi.</div></div>
+    </div>
+
+    <details>
+      <summary>Details (latency, model, tips)</summary>
+      <p>Scribe live → gemma (DGX) → Eleven v4 Turbo</p>
+      <p>Headphones lagakar test kijiye, warna Priya ki aawaz mic me wapas jaakar use khud ko tokne par majboor kar sakti hai.</p>
+      <p>Latency: <b>LLM</b> = aapki baat khatam hone ke baad gemma ka pehla shabd, <b>Voice</b> = pehli aawaz server tak pahunchi.
+        Isme aapke chup hone ka VAD wait (VAD_SILENCE_SECS) shamil nahi hai. Har jawab ke neeche ye number dikhte hain.</p>
+      <p>Background: <code>static/ambience.mp3</code> ho toh wahi bajti hai, warna halki room-tone.</p>
+    </details>
+  </section>
 </main>
 
 <script>
 const btn = document.getElementById('btn');
 const logEl = document.getElementById('log');
 const statusEl = document.getElementById('status');
-const dot = document.getElementById('dot');
+const pill = document.getElementById('pill');
+const callTitle = document.getElementById('callTitle');
+const callState = document.getElementById('callState');
+const callStateText = document.getElementById('callStateText');
+const callChip = document.getElementById('callChip');
+const timerEl = document.getElementById('timer');
 
 let ws = null, micStream = null, micCtx = null, playCtx = null;
 let sources = new Set(), nextTime = 0, activeTurn = 0, playing = false, bargedIn = false;
 let partialEl = null;
 const herBubbles = {};  // turn -> element
+
+// ---------- demo leads ----------
+const LEADS = [
+  { initials: 'RS', name: 'Rahul Sharma', course: 'BCA', meta: 'BCA · Website form · 2 min ago' },
+  { initials: 'AV', name: 'Anjali Verma', course: 'B.Tech CSE', meta: 'B.Tech CSE · Website form · 8 min ago' },
+  { initials: 'MK', name: 'Mohit Kumar', course: 'BBA', meta: 'BBA · Instagram ad · 20 min ago' },
+  { initials: 'SY', name: 'Sneha Yadav', course: 'MBA', meta: 'MBA · Website form · 1 hr ago' },
+];
+let selected = 0;
+const leadsEl = document.getElementById('leads');
+document.getElementById('leadCount').textContent = LEADS.length + ' demo leads';
+
+function renderLeads() {
+  leadsEl.replaceChildren();
+  LEADS.forEach((l, i) => {
+    const row = document.createElement('div');
+    row.className = 'lead' + (i === selected ? ' sel' : '');
+    const av = document.createElement('div'); av.className = 'avatar'; av.textContent = l.initials;
+    const info = document.createElement('div'); info.className = 'lead-info';
+    const nm = document.createElement('div'); nm.className = 'lead-name'; nm.textContent = l.name;
+    const mt = document.createElement('div'); mt.className = 'lead-meta'; mt.textContent = l.meta;
+    info.append(nm, mt);
+    const b = document.createElement('button'); b.className = 'call-btn';
+    b.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>';
+    b.append(ws && i === selected ? 'On call' : 'Call');
+    b.disabled = !!ws;
+    b.setAttribute('aria-label', 'Call ' + l.name);
+    b.onclick = () => { if (!ws) { selected = i; renderLeads(); updateCallCard(); start(); } };
+    row.append(av, info, b);
+    leadsEl.appendChild(row);
+  });
+}
+
+function updateCallCard() {
+  const l = LEADS[selected];
+  callTitle.textContent = ws ? 'Calling ' + l.name : 'Ready to call ' + l.name;
+  callChip.textContent = l.course + ' enquiry · ' + l.meta.split(' · ')[1];
+}
+
+// ---------- call timer ----------
+let timerStart = 0, timerId = null;
+function startTimer() {
+  timerStart = Date.now(); timerEl.textContent = '00:00';
+  clearInterval(timerId);
+  timerId = setInterval(() => {
+    const s = Math.floor((Date.now() - timerStart) / 1000);
+    timerEl.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }, 500);
+}
+function stopTimer() { clearInterval(timerId); timerId = null; }
+
+// ---------- waveform (Priya's real voice level) ----------
+const waveEl = document.getElementById('wave');
+const wctx = waveEl.getContext('2d');
+const BARS = 56;
+let analyser = null, freq = null, levels = new Float32Array(BARS), waveRaf = null;
+
+function drawWave() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = waveEl.clientWidth, h = waveEl.clientHeight;
+  if (waveEl.width !== Math.round(w * dpr)) { waveEl.width = Math.round(w * dpr); waveEl.height = Math.round(h * dpr); }
+  wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  wctx.clearRect(0, 0, w, h);
+  if (analyser) analyser.getByteFrequencyData(freq);
+  const gap = 4, bw = Math.max(2, (w - gap * (BARS - 1)) / BARS);
+  const half = BARS / 2;
+  for (let i = 0; i < BARS; i++) {
+    // mirrored around the centre, low frequencies in the middle
+    const k = Math.abs(i - half + 0.5) / half;
+    let target = 0;
+    if (analyser) {
+      const bin = Math.min(freq.length - 1, Math.floor(2 + k * 60));
+      target = freq[bin] / 255;
+    }
+    levels[i] += (target - levels[i]) * 0.35;
+    const bh = Math.max(4, levels[i] * h * (1 - k * 0.35));
+    wctx.fillStyle = analyser ? '#8b73f0' : '#4a4658';
+    const x = i * (bw + gap), y = (h - bh) / 2, r = Math.min(bw / 2, 3);
+    wctx.beginPath();
+    wctx.roundRect ? wctx.roundRect(x, y, bw, bh, r) : wctx.rect(x, y, bw, bh);
+    wctx.fill();
+  }
+  waveRaf = analyser ? requestAnimationFrame(drawWave) : null;
+}
+window.addEventListener('resize', () => { if (!waveRaf) drawWave(); });
 
 const WORKLET = `
 class PcmWriter extends AudioWorkletProcessor {
@@ -103,14 +294,16 @@ registerProcessor('pcm-writer', PcmWriter);`;
 
 function setStatus(text, mode) {
   statusEl.textContent = text;
-  dot.className = 'dot' + (mode ? ' ' + mode : '');
+  pill.className = 'pill' + (mode ? ' ' + mode : '');
+  callState.className = 'call-state' + (mode ? ' ' + mode : '');
+  callStateText.textContent = ws || mode ? text : 'Koi call nahi chal rahi';
 }
 
 function addMsg(cls, who, text) {
   document.getElementById('empty')?.remove();
   const div = document.createElement('div');
   div.className = 'msg ' + cls;
-  div.innerHTML = '<div class="who"></div><div class="text"></div>';
+  div.innerHTML = '<div class="bubble"><div class="who"></div><div class="text"></div></div>';
   div.querySelector('.who').textContent = who;
   div.querySelector('.text').textContent = text;
   logEl.appendChild(div);
@@ -119,6 +312,7 @@ function addMsg(cls, who, text) {
 }
 
 function addError(text) {
+  document.getElementById('empty')?.remove();
   const d = document.createElement('div');
   d.className = 'err'; d.textContent = '⚠ ' + text;
   logEl.appendChild(d); logEl.scrollTop = logEl.scrollHeight;
@@ -147,7 +341,7 @@ function playChunk(buf) {
   const ab = playCtx.createBuffer(1, f.length, 24000);
   ab.copyToChannel(f, 0);
   const src = playCtx.createBufferSource();
-  src.buffer = ab; src.connect(voiceIn);
+  src.buffer = ab; src.connect(voiceTap);
   const t = Math.max(playCtx.currentTime + 0.04, nextTime);
   src.start(t); nextTime = t + ab.duration;
   sources.add(src); setPlaying(true);
@@ -214,6 +408,7 @@ async function start() {
   btn.disabled = true;
   for (const k in herBubbles) delete herBubbles[k];  // turn numbers restart each call
   activeTurn = 0; bargedIn = false;
+  logEl.replaceChildren();
   try {
     micStream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
@@ -236,7 +431,10 @@ async function start() {
   node.port.onmessage = (e) => { if (ws && ws.readyState === 1) ws.send(e.data); };
   ws.onopen = () => {
     sendFillerSetting();
-    setStatus('Connecting…', 'on'); btn.textContent = 'End call'; btn.classList.add('live'); btn.disabled = false; };
+    setStatus('Connecting…', 'on'); btn.textContent = 'End call'; btn.classList.add('live'); btn.disabled = false;
+    startTimer(); renderLeads(); updateCallCard();
+    if (!waveRaf) drawWave();
+  };
   ws.onmessage = (e) => {
     if (typeof e.data === 'string') onEvent(JSON.parse(e.data));
     else playChunk(e.data);
@@ -246,14 +444,19 @@ async function start() {
 }
 
 // ---------- phone line filter ----------
-// Everything she says (and the ambience) goes voiceIn -> highpass -> lowpass -> speakers.
+// Her voice: voiceTap -> (analyser for the waveform) -> voiceIn.
+// Everything (voice + ambience) then goes voiceIn -> highpass -> lowpass -> speakers.
 // "Phone" ON narrows it to the 300-3400 Hz band of a real phone call.
 const phoneBox = document.getElementById('phone');
 phoneBox.checked = localStorage.getItem('phone') !== '0';
-let voiceIn = null, phoneHP = null, phoneLP = null, phoneOut = null;
+let voiceTap = null, voiceIn = null, phoneHP = null, phoneLP = null, phoneOut = null;
 
 function buildPhoneChain() {
+  voiceTap = playCtx.createGain();
   voiceIn = playCtx.createGain();
+  analyser = playCtx.createAnalyser(); analyser.fftSize = 256; analyser.smoothingTimeConstant = 0.6;
+  freq = new Uint8Array(analyser.frequencyBinCount);
+  voiceTap.connect(voiceIn); voiceTap.connect(analyser);
   phoneHP = playCtx.createBiquadFilter(); phoneHP.type = 'highpass'; phoneHP.Q.value = 0.7;
   phoneLP = playCtx.createBiquadFilter(); phoneLP.type = 'lowpass'; phoneLP.Q.value = 0.7;
   phoneOut = playCtx.createGain();
@@ -359,17 +562,23 @@ function stop() {
   if (ws) { const w = ws; ws = null; try { w.close(); } catch (e) {} }
   stopAudio();
   stopAmbience();
+  stopTimer();
   ambFileBuf = undefined;
   if (micStream) micStream.getTracks().forEach(t => t.stop());
   if (micCtx) micCtx.close();
   if (playCtx) playCtx.close();
   micStream = micCtx = playCtx = null; partialEl = null; activeTurn = 0;
-  voiceIn = phoneHP = phoneLP = phoneOut = null;
+  voiceTap = voiceIn = phoneHP = phoneLP = phoneOut = analyser = null;
   btn.textContent = 'Start call'; btn.classList.remove('live'); btn.disabled = false;
   setStatus('Ready', '');
+  renderLeads(); updateCallCard();
+  if (waveRaf) { cancelAnimationFrame(waveRaf); waveRaf = null; }
+  levels.fill(0); drawWave();
 }
 
 btn.onclick = () => (ws ? stop() : start());
+
+renderLeads(); updateCallCard(); drawWave();
 </script>
 </body>
 </html>
